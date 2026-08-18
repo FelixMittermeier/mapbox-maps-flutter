@@ -174,6 +174,19 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
         case "location#restoreDefaultLocationProvider":
             locationController.restoreDefaultLocationProvider()
             result(nil)
+        case "location#setPuckPositionChangedListener":
+            let enabled = (methodCall.arguments as? [String: Any])?["enabled"] as? Bool == true
+            if enabled {
+                locationController.setPuckPositionChangedListener { [weak self] coordinate in
+                    self?.channel.invokeMethod(
+                        "location#onPuckPositionChanged",
+                        arguments: ["longitude": coordinate.longitude, "latitude": coordinate.latitude]
+                    )
+                }
+            } else {
+                locationController.setPuckPositionChangedListener(nil)
+            }
+            result(nil)
         case "map#setCustomHeaders":
             guard let arguments = methodCall.arguments as? [String: Any],
               let headers = arguments["headers"] as? [String: String]

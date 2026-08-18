@@ -77,4 +77,36 @@ void main() {
     expect(log.single.method, 'location#restoreDefaultLocationProvider');
     expect(log.single.arguments, isNull);
   });
+
+  test(
+      'rendered puck listener subscribes, receives positions, and unsubscribes',
+      () async {
+    final map = MapboxMap.fromNativeController(channelSuffix);
+    Point? renderedPosition;
+
+    await map.location
+        .setPuckPositionChangedListener((point) => renderedPosition = point);
+
+    expect(log.single.method, 'location#setPuckPositionChangedListener');
+    expect(log.single.arguments, {'enabled': true});
+
+    await messenger.handlePlatformMessage(
+      'plugins.flutter.io.$channelSuffix',
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('location#onPuckPositionChanged', {
+          'longitude': 11.5,
+          'latitude': 48.1,
+        }),
+      ),
+      (_) {},
+    );
+
+    expect(renderedPosition?.coordinates.lng, 11.5);
+    expect(renderedPosition?.coordinates.lat, 48.1);
+
+    await map.location.setPuckPositionChangedListener(null);
+
+    expect(log.last.method, 'location#setPuckPositionChangedListener');
+    expect(log.last.arguments, {'enabled': false});
+  });
 }

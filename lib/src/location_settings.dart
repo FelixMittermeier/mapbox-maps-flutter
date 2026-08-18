@@ -115,6 +115,16 @@ class LocationSettings {
   Future<void> restoreDefaultLocationProvider() {
     return _platform.restoreDefaultLocationProvider();
   }
+
+  /// Subscribes to the interpolated coordinate currently used to render the
+  /// location puck. Pass `null` to stop receiving updates.
+  ///
+  /// Use this instead of raw provider updates to keep route lines and other
+  /// map content visually attached to the animated puck.
+  Future<void> setPuckPositionChangedListener(
+      OnPuckPositionChangedListener? listener) {
+    return _platform.setPuckPositionChangedListener(listener);
+  }
 }
 
 /// Default 2D location indicator appearance.

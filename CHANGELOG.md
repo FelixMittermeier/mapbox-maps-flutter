@@ -1,3 +1,7 @@
+### 2.26.0-umkreisel.2
+
+* Expose the rendered, interpolated puck position for synchronizing route lines and other map content.
+
 ### 2.26.0-umkreisel.1
 
 * Add a custom location provider API that can drive the native location puck and FollowPuck viewport with application-supplied locations while retaining native interpolation and device heading.

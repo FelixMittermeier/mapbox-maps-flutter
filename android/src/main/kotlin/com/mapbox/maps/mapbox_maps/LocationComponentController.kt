@@ -9,6 +9,7 @@ import com.mapbox.maps.mapbox_maps.pigeons.*
 import com.mapbox.maps.plugin.PuckBearing as NativePuckBearing
 import com.mapbox.maps.plugin.locationcomponent.LocationConsumer
 import com.mapbox.maps.plugin.locationcomponent.LocationProvider
+import com.mapbox.maps.plugin.locationcomponent.OnIndicatorPositionChangedListener
 import com.mapbox.maps.plugin.locationcomponent.createDefault2DPuck
 import com.mapbox.maps.plugin.locationcomponent.location
 
@@ -18,6 +19,7 @@ class LocationComponentController(
 ) : _LocationComponentSettingsInterface {
   private var defaultLocationProvider: LocationProvider? = null
   private var customLocationProvider: FlutterLocationProvider? = null
+  private var puckPositionChangedListener: OnIndicatorPositionChangedListener? = null
 
   override fun getSettings(): LocationComponentSettings = mapView.location.toFLT(context)
 
@@ -61,7 +63,17 @@ class LocationComponentController(
     disposeCustomLocationProvider()
   }
 
+  fun setPuckPositionChangedListener(listener: ((Point) -> Unit)?) {
+    puckPositionChangedListener?.let(mapView.location::removeOnIndicatorPositionChangedListener)
+    puckPositionChangedListener = listener?.let { callback ->
+      OnIndicatorPositionChangedListener(callback).also {
+        mapView.location.addOnIndicatorPositionChangedListener(it)
+      }
+    }
+  }
+
   fun dispose(restoreDefaultProvider: Boolean) {
+    setPuckPositionChangedListener(null)
     if (restoreDefaultProvider) {
       restoreDefaultLocationProvider()
     } else {

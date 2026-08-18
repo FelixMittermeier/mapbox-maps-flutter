@@ -9,6 +9,7 @@ final class LocationController: _LocationComponentSettingsInterface {
     private let customLocationSubject = CurrentValueSubject<[MapboxCommon.Location]?, Never>(nil)
     private var defaultLocationDataModel: LocationDataModel?
     private var customHeadingProvider: AppleLocationProvider?
+    private var puckRenderCancelable: AnyCancelable?
 
     func updateSettings(settings: LocationComponentSettings, useDefaultPuck2DIfNeeded: Bool) throws {
         do {
@@ -80,7 +81,25 @@ final class LocationController: _LocationComponentSettingsInterface {
         clearCustomLocationProvider()
     }
 
+    func setPuckPositionChangedListener(_ listener: ((CLLocationCoordinate2D) -> Void)?) {
+        puckRenderCancelable?.cancel()
+        var previousCoordinate: CLLocationCoordinate2D?
+        puckRenderCancelable = listener.map { callback in
+            mapView.location.onPuckRender.observe { data in
+                let coordinate = data.location.coordinate
+                if let previousCoordinate,
+                   previousCoordinate.latitude == coordinate.latitude,
+                   previousCoordinate.longitude == coordinate.longitude {
+                    return
+                }
+                previousCoordinate = coordinate
+                callback(coordinate)
+            }
+        }
+    }
+
     func dispose(restoreDefaultProvider: Bool) {
+        setPuckPositionChangedListener(nil)
         if restoreDefaultProvider {
             self.restoreDefaultLocationProvider()
         } else {

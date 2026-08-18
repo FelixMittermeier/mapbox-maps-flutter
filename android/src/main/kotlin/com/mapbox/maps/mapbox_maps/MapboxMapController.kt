@@ -377,6 +377,16 @@ class MapboxMapController(
         locationComponentController.restoreDefaultLocationProvider()
         result.success(null)
       }
+      "location#setPuckPositionChangedListener" -> {
+        val enabled = call.argument<Boolean>("enabled") == true
+        locationComponentController.setPuckPositionChangedListener(if (enabled) { point ->
+          methodChannel.invokeMethod(
+            "location#onPuckPositionChanged",
+            mapOf("longitude" to point.longitude(), "latitude" to point.latitude())
+          )
+        } else null)
+        result.success(null)
+      }
       "map#setCustomHeaders" -> {
         try {
           val headers = call.argument<Map<String, String>>("headers")

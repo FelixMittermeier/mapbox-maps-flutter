@@ -9,6 +9,7 @@ class _MapboxMapsPlatform {
       binaryMessenger);
   final BinaryMessenger binaryMessenger;
   final int channelSuffix;
+  OnPuckPositionChangedListener? _onPuckPositionChangedListener;
 
   _MapboxMapsPlatform(
       {required this.binaryMessenger, required this.channelSuffix}) {
@@ -21,6 +22,15 @@ class _MapboxMapsPlatform {
             channelSuffix: channelSuffix);
 
   Future<dynamic> _handleMethodCall(MethodCall call) async {
+    if (call.method == 'location#onPuckPositionChanged') {
+      final arguments = (call.arguments as Map).cast<String, Object?>();
+      final longitude = (arguments['longitude'] as num).toDouble();
+      final latitude = (arguments['latitude'] as num).toDouble();
+      _onPuckPositionChangedListener?.call(
+        Point(coordinates: turf.Position(longitude, latitude)),
+      );
+      return;
+    }
     print(
         "Handle method call ${call.method}, arguments: ${call.arguments} not supported");
   }
@@ -133,6 +143,19 @@ class _MapboxMapsPlatform {
     return _channel.invokeMethod('location#restoreDefaultLocationProvider');
   }
 
+  Future<void> setPuckPositionChangedListener(
+      OnPuckPositionChangedListener? listener) async {
+    final previousListener = _onPuckPositionChangedListener;
+    _onPuckPositionChangedListener = listener;
+    try {
+      await _channel.invokeMethod('location#setPuckPositionChangedListener',
+          <String, Object>{'enabled': listener != null});
+    } catch (_) {
+      _onPuckPositionChangedListener = previousListener;
+      rethrow;
+    }
+  }
+
   void dispose() async {
     try {
       await _channel.invokeMethod('platform#releaseMethodChannels');
@@ -140,6 +163,7 @@ class _MapboxMapsPlatform {
       print("Error releasing method channels: $e");
     }
 
+    _onPuckPositionChangedListener = null;
     _channel.setMethodCallHandler(null);
   }
 

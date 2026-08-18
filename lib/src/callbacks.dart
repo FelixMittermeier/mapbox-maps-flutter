@@ -66,6 +66,10 @@ typedef void OnMapScrollListener(MapContentGestureContext context);
 /// Gesture listener called on map zoom.
 typedef void OnMapZoomListener(MapContentGestureContext context);
 
+/// Listener invoked with the interpolated coordinate currently used to render
+/// the location puck.
+typedef void OnPuckPositionChangedListener(Point point);
+
 /// StylePack load progress callback.
 typedef void OnStylePackLoadProgressListener(StylePackLoadProgress progress);
 
