@@ -120,6 +120,19 @@ class _MapboxMapsPlatform {
     });
   }
 
+  Future<void> updateCustomLocation(LocationProviderUpdate update) {
+    return _channel.invokeMethod(
+        'location#updateCustomLocation', update._toMap());
+  }
+
+  Future<void> useCustomLocationProvider() {
+    return _channel.invokeMethod('location#useCustomLocationProvider');
+  }
+
+  Future<void> restoreDefaultLocationProvider() {
+    return _channel.invokeMethod('location#restoreDefaultLocationProvider');
+  }
+
   void dispose() async {
     try {
       await _channel.invokeMethod('platform#releaseMethodChannels');

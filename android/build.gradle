@@ -35,7 +35,15 @@ rootProject.allprojects {
 }
 
 apply plugin: 'com.android.library'
-apply plugin: 'kotlin-android'
+
+// Kotlin is built into AGP 9+. Older Flutter/AGP combinations still require
+// the standalone Kotlin plugin. Respect Flutter's explicit migration flag.
+def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0] as int
+def builtInKotlinProperty = project.findProperty("android.builtInKotlin")
+def usesBuiltInKotlin = builtInKotlinProperty == null ? agpMajor >= 9 : builtInKotlinProperty.toBoolean()
+if (!usesBuiltInKotlin) {
+    apply plugin: 'kotlin-android'
+}
 
 android {
     compileSdk flutter.compileSdkVersion
@@ -52,9 +60,13 @@ android {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
+}
 
-    kotlinOptions {
-        jvmTarget = "1.8"
+if (!usesBuiltInKotlin) {
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8
+        }
     }
 }
 
@@ -66,7 +78,11 @@ if (file("$rootDir/gradle/ktlint.gradle").exists() && file("$rootDir/gradle/lint
 }
 
 dependencies {
-    implementation "com.mapbox.maps:android-ndk27:11.26.0"
+    implementation("com.mapbox.maps:android-ndk27:11.26.0") {
+        version {
+            strictly "11.26.0"
+        }
+    }
 
     implementation "androidx.annotation:annotation:1.5.0"
     implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.6.2"

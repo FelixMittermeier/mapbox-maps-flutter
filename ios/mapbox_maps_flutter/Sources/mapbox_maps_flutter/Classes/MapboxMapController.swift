@@ -15,8 +15,10 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
     private let annotationController: AnnotationController?
     private let gesturesController: GesturesController?
     private let interactionsController: InteractionsController?
+    private let locationController: LocationController
     private let eventHandler: MapboxEventHandler
     private let binaryMessenger: SuffixBinaryMessenger
+    private let ownsMapView: Bool
 
     public func view() -> UIView {
         return mapView
@@ -32,6 +34,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
         externalMapView: MapView? = nil
     ) {
         binaryMessenger = SuffixBinaryMessenger(messenger: registrar.messenger(), suffix: String(channelSuffix))
+        ownsMapView = externalMapView == nil
         _ = SettingsServiceFactory.getInstanceFor(.nonPersistent)
             .set(key: "com.mapbox.common.telemetry.internal.custom_user_agent_fragment", value: "FlutterPlugin/\(pluginVersion)")
 
@@ -64,7 +67,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
         let animationController = AnimationController(withMapView: mapView)
         _AnimationManagerSetup.setUp(binaryMessenger: binaryMessenger.messenger, api: animationController, messageChannelSuffix: binaryMessenger.suffix)
 
-        let locationController = LocationController(withMapView: mapView)
+        locationController = LocationController(withMapView: mapView)
         _LocationComponentSettingsInterfaceSetup.setUp(binaryMessenger: binaryMessenger.messenger, api: locationController, messageChannelSuffix: binaryMessenger.suffix)
 
         gesturesController = GesturesController(withMapView: mapView)
@@ -158,6 +161,19 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
                 mapView.superview?.frame = CGRect(origin: .zero, size: size)
             }
             result(nil)
+        case "location#updateCustomLocation":
+            do {
+                try locationController.updateCustomLocation(arguments: methodCall.arguments)
+                result(nil)
+            } catch {
+                result(error)
+            }
+        case "location#useCustomLocationProvider":
+            locationController.useCustomLocationProvider()
+            result(nil)
+        case "location#restoreDefaultLocationProvider":
+            locationController.restoreDefaultLocationProvider()
+            result(nil)
         case "map#setCustomHeaders":
             guard let arguments = methodCall.arguments as? [String: Any],
               let headers = arguments["headers"] as? [String: String]
@@ -195,6 +211,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
 
     private func releaseMethodChannels() {
         channel.setMethodCallHandler(nil)
+        locationController.dispose(restoreDefaultProvider: !ownsMapView)
 
         StyleManagerSetup.setUp(binaryMessenger: binaryMessenger.messenger, api: nil, messageChannelSuffix: binaryMessenger.suffix)
         _CameraManagerSetup.setUp(binaryMessenger: binaryMessenger.messenger, api: nil, messageChannelSuffix: binaryMessenger.suffix)

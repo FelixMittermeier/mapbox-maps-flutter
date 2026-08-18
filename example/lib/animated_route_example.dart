@@ -82,7 +82,7 @@ class AnimatedRouteExampleState extends State<AnimatedRouteExample>
                     });
                   },
                   backgroundColor: trackLocation ? Colors.blue : Colors.grey,
-                  child: const Icon(FontAwesomeIcons.locationCrosshairs)),
+                  child: const FaIcon(FontAwesomeIcons.locationCrosshairs)),
               const SizedBox(height: 10),
               FloatingActionButton(
                   heroTag: null,

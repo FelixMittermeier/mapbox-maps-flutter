@@ -329,12 +329,20 @@ class _MapWidgetState extends State<MapWidget> {
     }
     mapboxMap = controller;
 
-    // WARNING: Because platform view is not sized at this moment on iOS,
-    // it is not safe to call methods that depend on the size of the platform view,
-    // e.g. `setCamera` or any high-level API built on top of it(animations, viewport).
+    // WARNING: The platform view isn't guaranteed to be sized at this moment
+    // (e.g. always on iOS, and on Android in the HC hosting mode), so it is
+    // not safe to call methods that depend on the size of the platform
+    // view, e.g. `setCamera` or any high-level API built on top of it
+    // (animations, viewport).
     //
     // As a way to address this we pass the size hint to the view upon creation.
-    final size = key.currentContext?.size;
+    //
+    // `key.currentContext?.size` throws when the element is mounted but not yet
+    // laid out, whereas this safely leaves the size hint pending.
+    final renderObject = key.currentContext?.findRenderObject();
+    final size = renderObject is RenderBox && renderObject.hasSize
+        ? renderObject.size
+        : null;
     if (size != null) {
       await _mapboxMapsPlatform.submitViewSizeHint(
           width: size.width, height: size.height);

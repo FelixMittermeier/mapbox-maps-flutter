@@ -1,3 +1,9 @@
+### 2.26.0-umkreisel.1
+
+* Add a custom location provider API that can drive the native location puck and FollowPuck viewport with application-supplied locations while retaining native interpolation and device heading.
+* Support Flutter's built-in Kotlin migration and avoid reading a platform view's size before layout.
+* Update the example's Font Awesome dependency for compatibility with Flutter's final `IconData` class.
+
 ### 2.26.0-rc.1
 
 * [iOS] Fix iOS compass ignoring `CompassSettings.fadeWhenFacingNorth` (and visibility in general) unless `enabled` was also set. `enabled` and `fadeWhenFacingNorth` are now applied independently, matching the Android behaviour ([#602](https://github.com/mapbox/mapbox-maps-flutter/issues/602)).

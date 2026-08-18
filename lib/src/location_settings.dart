@@ -1,10 +1,75 @@
 part of mapbox_maps_flutter;
 
+/// A location update supplied by an application instead of the platform's
+/// default location provider.
+///
+/// The native location component uses these values for its puck and viewport
+/// animations. Android currently consumes [coordinate], [horizontalAccuracy],
+/// and [bearing]; the remaining metadata is forwarded to the iOS location
+/// model. [bearing] is the course over ground in degrees clockwise from true
+/// north, not the device's compass orientation.
+class LocationProviderUpdate {
+  const LocationProviderUpdate({
+    required this.coordinate,
+    required this.timestamp,
+    this.horizontalAccuracy,
+    this.altitude,
+    this.verticalAccuracy,
+    this.speed,
+    this.speedAccuracy,
+    this.bearing,
+    this.bearingAccuracy,
+    this.floor,
+  });
+
+  final Point coordinate;
+
+  /// The time at which the location was determined. Used on iOS.
+  final DateTime timestamp;
+  final double? horizontalAccuracy;
+
+  /// Used on iOS.
+  final double? altitude;
+
+  /// Used on iOS.
+  final double? verticalAccuracy;
+
+  /// Used on iOS.
+  final double? speed;
+
+  /// Used on iOS.
+  final double? speedAccuracy;
+
+  /// Course over ground in degrees clockwise from true north.
+  final double? bearing;
+
+  /// Used on iOS.
+  final double? bearingAccuracy;
+
+  /// Used on iOS.
+  final int? floor;
+
+  Map<String, Object?> _toMap() => <String, Object?>{
+        'longitude': coordinate.coordinates.lng.toDouble(),
+        'latitude': coordinate.coordinates.lat.toDouble(),
+        'timestamp': timestamp.millisecondsSinceEpoch,
+        'horizontalAccuracy': horizontalAccuracy,
+        'altitude': altitude,
+        'verticalAccuracy': verticalAccuracy,
+        'speed': speed,
+        'speedAccuracy': speedAccuracy,
+        'bearing': bearing,
+        'bearingAccuracy': bearingAccuracy,
+        'floor': floor,
+      };
+}
+
 /// Shows a location puck on the map.
 class LocationSettings {
   final _LocationComponentSettingsInterface _api;
+  final _MapboxMapsPlatform _platform;
 
-  LocationSettings._(this._api);
+  LocationSettings._(this._api, this._platform);
 
   /// Returns [LocationComponentSettings] allowing to show location indicator on the map,
   /// customize indicator's appearance and position.
@@ -26,8 +91,29 @@ class LocationSettings {
           await MapboxMapsOptions._getFlutterAssetPath(
               settings.locationPuck?.locationPuck3D?.modelUri);
     }
-    _api.updateSettings(settings,
+    await _api.updateSettings(settings,
         settings.locationPuck?.locationPuck2D is DefaultLocationPuck2D);
+  }
+
+  /// Drives the native puck and FollowPuck viewport with an
+  /// application-supplied location.
+  ///
+  /// The first update replaces the default native location provider for this
+  /// map. Native interpolation and device-heading remain active without
+  /// starting the default GPS source. On Android, heading-driven FollowPuck
+  /// requires `PuckBearing.HEADING` in the location settings.
+  Future<void> updateCustomLocation(LocationProviderUpdate update) {
+    return _platform.updateCustomLocation(update);
+  }
+
+  /// Activates the custom provider before its first location update.
+  Future<void> useCustomLocationProvider() {
+    return _platform.useCustomLocationProvider();
+  }
+
+  /// Restores the platform's default native location provider.
+  Future<void> restoreDefaultLocationProvider() {
+    return _platform.restoreDefaultLocationProvider();
   }
 }
 

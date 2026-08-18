@@ -1,13 +1,11 @@
 name: mapbox_maps_flutter
 description: Interactive, thoroughly customizable maps powered by Mapbox Maps mobile SDKs.
-version: 2.26.0
+version: 2.26.0-umkreisel.1
 homepage: https://github.com/mapbox/mapbox-maps-flutter
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
   flutter: ">=3.27.0"
-
-resolution: workspace
 
 dependencies:
   flutter:

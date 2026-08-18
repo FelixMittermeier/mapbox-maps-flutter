@@ -282,6 +282,7 @@ class MapboxMapController(
     }
 
     eventHandler.dispose()
+    locationComponentController.dispose(restoreDefaultProvider = !ownsMapView)
     lifecycleHelper?.dispose()
     lifecycleHelper = null
     if (ownsMapView) {
@@ -355,6 +356,26 @@ class MapboxMapController(
       }
       "mapView#submitViewSizeHint" -> {
         result.success(null) // no-op on this platform
+      }
+      "location#updateCustomLocation" -> {
+        val longitude = call.argument<Number>("longitude")?.toDouble()
+        val latitude = call.argument<Number>("latitude")?.toDouble()
+        if (longitude == null || latitude == null || !longitude.isFinite() || !latitude.isFinite() || longitude !in -180.0..180.0 || latitude !in -90.0..90.0) {
+          result.error("INVALID_LOCATION", "A finite longitude and latitude in range are required.", null)
+          return
+        }
+        val horizontalAccuracy = call.argument<Number>("horizontalAccuracy")?.toDouble()?.takeIf { it.isFinite() && it >= 0 }
+        val bearing = call.argument<Number>("bearing")?.toDouble()?.takeIf { it.isFinite() && it >= 0 }?.rem(360.0)
+        locationComponentController.updateCustomLocation(longitude, latitude, horizontalAccuracy, bearing)
+        result.success(null)
+      }
+      "location#useCustomLocationProvider" -> {
+        locationComponentController.useCustomLocationProvider()
+        result.success(null)
+      }
+      "location#restoreDefaultLocationProvider" -> {
+        locationComponentController.restoreDefaultLocationProvider()
+        result.success(null)
       }
       "map#setCustomHeaders" -> {
         try {
