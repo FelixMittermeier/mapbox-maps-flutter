@@ -1,3 +1,7 @@
+### 2.26.0-umkreisel.3
+
+* Expose native viewport options, status observation, status queries, and explicit state transitions through the public `ViewportManager` API.
+
 ### 2.26.0-umkreisel.2
 
 * Expose the rendered, interpolated puck position for synchronizing route lines and other map content.

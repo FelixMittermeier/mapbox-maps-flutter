@@ -17,6 +17,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
     private let interactionsController: InteractionsController?
     private let locationController: LocationController
     private let eventHandler: MapboxEventHandler
+    private let viewportController: ViewportController
     private let binaryMessenger: SuffixBinaryMessenger
     private let ownsMapView: Bool
 
@@ -93,7 +94,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
         annotationController = AnnotationController(withMapView: mapView, messenger: binaryMessenger)
         annotationController!.setup()
 
-        let viewportController = ViewportController(
+        viewportController = ViewportController(
             viewportManager: mapView.viewport,
             cameraManager: mapView.camera,
             mapboxMap: mapboxMap
@@ -187,6 +188,32 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
                 locationController.setPuckPositionChangedListener(nil)
             }
             result(nil)
+        case "viewport#updateSettings":
+            guard let arguments = methodCall.arguments as? [String: Any],
+                  let transitionsToIdle = arguments["transitionsToIdleUponUserInteraction"] as? Bool
+            else {
+                result(FlutterError(
+                    code: "INVALID_VIEWPORT_OPTIONS",
+                    message: "transitionsToIdleUponUserInteraction is required.",
+                    details: nil
+                ))
+                return
+            }
+            viewportController.updateSettings(
+                transitionsToIdleUponUserInteraction: transitionsToIdle
+            )
+            result(nil)
+        case "viewport#getStatus":
+            result(viewportController.getStatus())
+        case "viewport#setStatusChangedListener":
+            let enabled = (methodCall.arguments as? [String: Any])?["enabled"] as? Bool == true
+            viewportController.setStatusChangedListener(
+                enabled: enabled,
+                onStatusChanged: enabled ? { [weak self] change in
+                    self?.channel.invokeMethod("viewport#onStatusChanged", arguments: change)
+                } : nil
+            )
+            result(nil)
         case "map#setCustomHeaders":
             guard let arguments = methodCall.arguments as? [String: Any],
               let headers = arguments["headers"] as? [String: String]
@@ -225,6 +252,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
     private func releaseMethodChannels() {
         channel.setMethodCallHandler(nil)
         locationController.dispose(restoreDefaultProvider: !ownsMapView)
+        viewportController.dispose()
 
         StyleManagerSetup.setUp(binaryMessenger: binaryMessenger.messenger, api: nil, messageChannelSuffix: binaryMessenger.suffix)
         _CameraManagerSetup.setUp(binaryMessenger: binaryMessenger.messenger, api: nil, messageChannelSuffix: binaryMessenger.suffix)

@@ -186,6 +186,10 @@ class MapboxMap extends ChangeNotifier {
   late final _ViewportMessenger _viewportMessenger = _ViewportMessenger(
       binaryMessenger: _mapboxMapsPlatform.binaryMessenger,
       messageChannelSuffix: _mapboxMapsPlatform.channelSuffix.toString());
+
+  /// The interface for controlling and observing the native viewport manager.
+  late final ViewportManager viewport =
+      ViewportManager._(_viewportMessenger, _mapboxMapsPlatform);
   late final _PerformanceStatisticsApi _performanceStatistics =
       _PerformanceStatisticsApi(
           binaryMessenger: _mapboxMapsPlatform.binaryMessenger,

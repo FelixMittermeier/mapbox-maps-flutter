@@ -10,6 +10,7 @@ class _MapboxMapsPlatform {
   final BinaryMessenger binaryMessenger;
   final int channelSuffix;
   OnPuckPositionChangedListener? _onPuckPositionChangedListener;
+  OnViewportStatusChangedListener? _onViewportStatusChangedListener;
 
   _MapboxMapsPlatform(
       {required this.binaryMessenger, required this.channelSuffix}) {
@@ -29,6 +30,12 @@ class _MapboxMapsPlatform {
       _onPuckPositionChangedListener?.call(
         Point(coordinates: turf.Position(longitude, latitude)),
       );
+      return;
+    }
+    if (call.method == 'viewport#onStatusChanged') {
+      final arguments = (call.arguments as Map).cast<Object?, Object?>();
+      _onViewportStatusChangedListener
+          ?.call(ViewportStatusChange._fromMap(arguments));
       return;
     }
     print(
@@ -156,6 +163,32 @@ class _MapboxMapsPlatform {
     }
   }
 
+  Future<void> updateViewportSettings(ViewportOptions options) {
+    return _channel.invokeMethod('viewport#updateSettings', options._toMap());
+  }
+
+  Future<ViewportStatus> getViewportStatus() async {
+    final result =
+        await _channel.invokeMapMethod<Object?, Object?>('viewport#getStatus');
+    if (result == null) {
+      throw StateError('Native viewport returned no status.');
+    }
+    return ViewportStatus._fromMap(result);
+  }
+
+  Future<void> setViewportStatusChangedListener(
+      OnViewportStatusChangedListener? listener) async {
+    final previousListener = _onViewportStatusChangedListener;
+    _onViewportStatusChangedListener = listener;
+    try {
+      await _channel.invokeMethod('viewport#setStatusChangedListener',
+          <String, Object>{'enabled': listener != null});
+    } catch (_) {
+      _onViewportStatusChangedListener = previousListener;
+      rethrow;
+    }
+  }
+
   void dispose() async {
     try {
       await _channel.invokeMethod('platform#releaseMethodChannels');
@@ -164,6 +197,7 @@ class _MapboxMapsPlatform {
     }
 
     _onPuckPositionChangedListener = null;
+    _onViewportStatusChangedListener = null;
     _channel.setMethodCallHandler(null);
   }
 

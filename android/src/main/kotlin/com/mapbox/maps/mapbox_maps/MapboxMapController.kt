@@ -191,6 +191,8 @@ class MapboxMapController(
   init {
     this.messenger = messenger
     this.channelSuffix = channelSuffix.toString()
+    methodChannel = MethodChannel(messenger, "plugins.flutter.io.$channelSuffix")
+    methodChannel.setMethodCallHandler(this)
 
     val mapView = externalMapView ?: FlutterMapView(context, mapInitOptions)
     ownsMapView = externalMapView == null
@@ -212,7 +214,14 @@ class MapboxMapController(
     scaleBarController = ScaleBarController(mapView)
     compassController = CompassController(mapView)
     indoorSelectorController = IndoorSelectorController(mapView)
-    viewportController = ViewportController(mapView.viewport, mapView.camera, context, mapboxMap)
+    viewportController = ViewportController(
+      mapView.viewport,
+      mapView.camera,
+      context,
+      mapboxMap
+    ) { statusChange ->
+      methodChannel.invokeMethod("viewport#onStatusChanged", statusChange)
+    }
     performanceStatisticsController = PerformanceStatisticsController(mapboxMap, this.messenger, this.channelSuffix)
     mapRecorderController = MapRecorderController(mapboxMap)
     changeUserAgent(pluginVersion)
@@ -233,9 +242,6 @@ class MapboxMapController(
     _ViewportMessenger.setUp(messenger, viewportController, this.channelSuffix)
     _PerformanceStatisticsApi.setUp(messenger, performanceStatisticsController, this.channelSuffix)
     _MapRecorderMessenger.setUp(messenger, mapRecorderController, this.channelSuffix)
-
-    methodChannel = MethodChannel(messenger, "plugins.flutter.io.$channelSuffix")
-    methodChannel.setMethodCallHandler(this)
   }
 
   override fun getView(): View? {
@@ -290,6 +296,7 @@ class MapboxMapController(
     }
     mapView = null
     mapboxMap = null
+    viewportController.dispose()
     methodChannel.setMethodCallHandler(null)
 
     StyleManager.setUp(messenger, null, channelSuffix)
@@ -385,6 +392,29 @@ class MapboxMapController(
             mapOf("longitude" to point.longitude(), "latitude" to point.latitude())
           )
         } else null)
+        result.success(null)
+      }
+      "viewport#updateSettings" -> {
+        val transitionsToIdle =
+          call.argument<Boolean>("transitionsToIdleUponUserInteraction")
+        if (transitionsToIdle == null) {
+          result.error(
+            "INVALID_VIEWPORT_OPTIONS",
+            "transitionsToIdleUponUserInteraction is required.",
+            null
+          )
+          return
+        }
+        viewportController.updateSettings(transitionsToIdle)
+        result.success(null)
+      }
+      "viewport#getStatus" -> {
+        result.success(viewportController.getStatus())
+      }
+      "viewport#setStatusChangedListener" -> {
+        viewportController.setStatusChangedListener(
+          call.argument<Boolean>("enabled") == true
+        )
         result.success(null)
       }
       "map#setCustomHeaders" -> {

@@ -287,8 +287,10 @@ class _MapWidgetState extends State<MapWidget> {
     _viewportTransition = null;
     final completion = _viewportTransitionCompletion;
 
-    final result = await mapboxMap._viewportMessenger.transition(
-        currentViewport._toStorage(), viewportAnimation?._toStorage());
+    final result = await mapboxMap.viewport.transitionTo(
+      currentViewport,
+      transition: viewportAnimation,
+    );
 
     if (_viewportTransitionCompletion == completion) {
       _viewportTransitionCompletion = null;

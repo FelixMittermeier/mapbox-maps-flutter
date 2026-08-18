@@ -269,7 +269,7 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "2.26.0-umkreisel.2"
+    version: "2.26.0-umkreisel.3"
   matcher:
     dependency: transitive
     description:
