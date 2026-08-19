@@ -8,7 +8,7 @@ import com.mapbox.maps.plugin.locationcomponent.LocationCompassEngine;
  * Exposes Mapbox's compass-only engine to the custom location provider.
  *
  * <p>The Maps SDK keeps this engine Kotlin-internal. This fork deliberately
- * targets its ABI-callable, mangled methods under the strict 11.26 dependency
+ * targets its ABI-callable, mangled methods under the strict 11.28.3 dependency
  * pin. That preserves the SDK's orientation and sensor fallback behavior
  * without subscribing its default GPS provider.</p>
  */
