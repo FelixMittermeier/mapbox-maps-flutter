@@ -32,14 +32,22 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
         registrar: FlutterPluginRegistrar,
         pluginVersion: String,
         eventTypes: [Int],
-        externalMapView: MapView? = nil
+        externalMapView: MapView? = nil,
+        isOpaque: Bool = true
     ) {
         binaryMessenger = SuffixBinaryMessenger(messenger: registrar.messenger(), suffix: String(channelSuffix))
         ownsMapView = externalMapView == nil
         _ = SettingsServiceFactory.getInstanceFor(.nonPersistent)
             .set(key: "com.mapbox.common.telemetry.internal.custom_user_agent_fragment", value: "FlutterPlugin/\(pluginVersion)")
 
-        mapView = externalMapView ?? MapView(frame: frame, mapInitOptions: mapInitOptions)
+        // An injected MapView is owned/configured by the external caller, so init-only
+        // parameters below are skipped and only apply when we construct it ourselves.
+        if let externalMapView {
+            mapView = externalMapView
+        } else {
+            mapView = MapView(frame: frame, mapInitOptions: mapInitOptions)
+            mapView.isOpaque = isOpaque
+        }
         mapboxMap = mapView.mapboxMap
 
         channel = FlutterMethodChannel(
@@ -225,10 +233,31 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
             ))
             return
         }
-        let customInterceptor = CustomHttpServiceInterceptor()
-        HttpServiceFactory.setHttpServiceInterceptorForInterceptor(customInterceptor)
-            customInterceptor.customHeaders = headers
+        let interceptor = CustomHttpServiceInterceptor.shared
+        interceptor.customHeaders = headers
+        HttpServiceFactory.setHttpServiceInterceptorForInterceptor(interceptor)
         result(nil)
+
+        case "map#setCustomHeadersForHost":
+            guard let arguments = methodCall.arguments as? [String: Any],
+                  let host = arguments["host"] as? String, !host.isEmpty,
+                  let headers = arguments["headers"] as? [String: String]
+            else {
+                result(FlutterError(
+                    code: "setCustomHeadersForHost",
+                    message: "could not decode arguments",
+                    details: nil
+                ))
+                return
+            }
+            let interceptor = CustomHttpServiceInterceptor.shared
+            interceptor.setHeaders(headers, forHost: host)
+            HttpServiceFactory.setHttpServiceInterceptorForInterceptor(interceptor)
+            result(nil)
+
+        case "map#clearCustomHeaders":
+            CustomHttpServiceInterceptor.shared.clearAll()
+            result(nil)
 
         case "map#setMaxRequestsPerHost":
             guard let arguments = methodCall.arguments as? [String: Any],

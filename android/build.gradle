@@ -78,9 +78,9 @@ if (file("$rootDir/gradle/ktlint.gradle").exists() && file("$rootDir/gradle/lint
 }
 
 dependencies {
-    implementation("com.mapbox.maps:android-ndk27:11.26.0") {
+    implementation("com.mapbox.maps:android-ndk27:11.28.3") {
         version {
-            strictly "11.26.0"
+            strictly "11.28.3"
         }
     }
 
