@@ -277,6 +277,42 @@ class _MapboxMapsPlatform {
       return new Future.error(e);
     }
   }
+
+  Future<OffscreenMapSnapshot> snapshotOffscreenRaw({
+    required int width,
+    required int height,
+  }) async {
+    final value = await _channel.invokeMapMethod<Object?, Object?>(
+      'map#snapshotOffscreenRaw',
+      <String, Object>{'width': width, 'height': height},
+    );
+    if (value == null) {
+      throw StateError('Native offscreen snapshot returned no data.');
+    }
+    final bytes = value['bytes'];
+    if (bytes is! Uint8List) {
+      throw StateError('Native offscreen snapshot returned invalid pixels.');
+    }
+    final snapshotWidth = value['width'];
+    final snapshotHeight = value['height'];
+    if (snapshotWidth is! num || snapshotHeight is! num) {
+      throw StateError(
+          'Native offscreen snapshot returned invalid dimensions.');
+    }
+    final decodedWidth = snapshotWidth.toInt();
+    final decodedHeight = snapshotHeight.toInt();
+    if (decodedWidth <= 0 ||
+        decodedHeight <= 0 ||
+        bytes.lengthInBytes != decodedWidth * decodedHeight * 4) {
+      throw StateError(
+          'Native offscreen snapshot returned malformed RGBA data.');
+    }
+    return OffscreenMapSnapshot(
+      rgbaBytes: bytes,
+      width: decodedWidth,
+      height: decodedHeight,
+    );
+  }
 }
 
 /// A registry to hold suffixes for Channels.

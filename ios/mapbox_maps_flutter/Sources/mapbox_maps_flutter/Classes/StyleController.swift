@@ -6,9 +6,31 @@ final class StyleController: StyleManager {
     private static let errorCode = "0"
 
     private let styleManager: MapboxMaps.StyleManager
+    private weak var replayStyleSink: ReplayStyleMutationSink?
 
-    init(styleManager: MapboxMaps.StyleManager) {
+    init(
+        styleManager: MapboxMaps.StyleManager,
+        replayStyleSink: ReplayStyleMutationSink? = nil
+    ) {
         self.styleManager = styleManager
+        self.replayStyleSink = replayStyleSink
+    }
+
+    private func applyMirroredStyleMutation(
+        completion: @escaping (Result<Void, Error>) -> Void,
+        _ mutation: @escaping (MapboxMaps.StyleManager) throws -> Void
+    ) {
+        do {
+            try mutation(styleManager)
+            replayStyleSink?.applyStyleMutation(mutation)
+            completion(.success(()))
+        } catch {
+            completion(.failure(FlutterError(
+                code: Self.errorCode,
+                message: error.localizedDescription,
+                details: nil
+            )))
+        }
     }
 
     func getStyleURI(completion: @escaping (Result<String, Error>) -> Void) {
@@ -20,6 +42,7 @@ final class StyleController: StyleManager {
             completion(.failure(FlutterError(code: StyleController.errorCode, message: "Invalid style uri", details: nil)))
             return
         }
+        replayStyleSink?.styleWillReload()
         styleManager.load(mapStyle: MapStyle(uri: styleURI)) { error in
             guard let error else {
                 completion(.success(()))
@@ -34,6 +57,7 @@ final class StyleController: StyleManager {
     }
 
     func setStyleJSON(json: String, completion: @escaping (Result<Void, Error>) -> Void) {
+        replayStyleSink?.styleWillReload()
         styleManager.load(mapStyle: MapStyle(json: json)) { error in
             guard let error else {
                 completion(.success(()))
@@ -56,29 +80,28 @@ final class StyleController: StyleManager {
     }
 
     func setStyleTransition(transitionOptions: TransitionOptions, completion: @escaping (Result<Void, Error>) -> Void) {
-        styleManager.styleTransition = transitionOptions.toTransitionOptions()
-        completion(.success(()))
+        let mappedTransition = transitionOptions.toTransitionOptions()
+        applyMirroredStyleMutation(completion: completion) {
+            $0.styleTransition = mappedTransition
+        }
     }
 
     func addStyleLayer(properties: String, layerPosition: LayerPosition?, completion: @escaping (Result<Void, Error>) -> Void) {
-        do {
-            let layerProperties: [String: Any] = convertStringToDictionary(properties: properties)
-            try styleManager.addLayer(with: layerProperties, layerPosition: layerPosition?.toLayerPosition())
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
+        let layerProperties: [String: Any] = convertStringToDictionary(properties: properties)
+        let mappedPosition = layerPosition?.toLayerPosition()
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.addLayer(with: layerProperties, layerPosition: mappedPosition)
         }
     }
 
     func addPersistentStyleLayer(properties: String, layerPosition: LayerPosition?, completion: @escaping (Result<Void, Error>) -> Void) {
-        do {
-            try styleManager.addPersistentLayer(
-                with: convertStringToDictionary(properties: properties),
-                layerPosition: layerPosition?.toLayerPosition()
+        let layerProperties = convertStringToDictionary(properties: properties)
+        let mappedPosition = layerPosition?.toLayerPosition()
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.addPersistentLayer(
+                with: layerProperties,
+                layerPosition: mappedPosition
             )
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
         }
     }
 
@@ -92,24 +115,15 @@ final class StyleController: StyleManager {
     }
 
     func removeStyleLayer(layerId: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        do {
-            try styleManager.removeLayer(withId: layerId)
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.removeLayer(withId: layerId)
         }
     }
 
     func moveStyleLayer(layerId: String, layerPosition: LayerPosition?, completion: @escaping (Result<Void, Error>) -> Void) {
-        do {
-            if layerPosition != nil {
-                try styleManager.moveLayer(withId: layerId, to: layerPosition!.toLayerPosition())
-            } else {
-                try styleManager.moveLayer(withId: layerId, to: .default)
-            }
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
+        let mappedPosition = layerPosition?.toLayerPosition() ?? .default
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.moveLayer(withId: layerId, to: mappedPosition)
         }
     }
 
@@ -141,8 +155,14 @@ final class StyleController: StyleManager {
                     }
                 }
             }
-            try styleManager.setLayerProperty(for: layerId, property: property, value: mappedValue)
-            completion(.success(()))
+            let replayValue = mappedValue
+            applyMirroredStyleMutation(completion: completion) {
+                try $0.setLayerProperty(
+                    for: layerId,
+                    property: property,
+                    value: replayValue
+                )
+            }
         } catch {
             completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
         }
@@ -160,21 +180,16 @@ final class StyleController: StyleManager {
     func setStyleLayerProperties(layerId: String, properties: String, completion: @escaping (Result<Void, Error>) -> Void) {
         let data = properties.data(using: String.Encoding.utf8)!
         let jsonObject = try? JSONSerialization.jsonObject(with: data, options: [])
-        do {
-            try styleManager.setLayerProperties(for: layerId, properties: jsonObject as? [String: Any] ?? [:])
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
+        let mappedProperties = jsonObject as? [String: Any] ?? [:]
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.setLayerProperties(for: layerId, properties: mappedProperties)
         }
     }
 
     func addStyleSource(sourceId: String, properties: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        do {
-            try styleManager.addSource(withId: sourceId,
-                                          properties: convertStringToDictionary(properties: properties))
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
+        let mappedProperties = convertStringToDictionary(properties: properties)
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.addSource(withId: sourceId, properties: mappedProperties)
         }
     }
 
@@ -184,11 +199,8 @@ final class StyleController: StyleManager {
     }
 
     func setStyleSourceProperty(sourceId: String, property: String, value: Any, completion: @escaping (Result<Void, Error>) -> Void) {
-        do {
-            try styleManager.setSourceProperty(for: sourceId, property: property, value: value)
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.setSourceProperty(for: sourceId, property: property, value: value)
         }
     }
 
@@ -202,27 +214,28 @@ final class StyleController: StyleManager {
     }
 
     func setStyleSourceProperties(sourceId: String, properties: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        do {
-            try styleManager.setSourceProperties(for: sourceId, properties: convertStringToDictionary(properties: properties))
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
+        let mappedProperties = convertStringToDictionary(properties: properties)
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.setSourceProperties(for: sourceId, properties: mappedProperties)
         }
     }
 
     func addGeoJSONSourceFeatures(sourceId: String, dataId: String, features: [Feature], completion: @escaping (Result<Void, Error>) -> Void) {
-        styleManager.addGeoJSONSourceFeatures(forSourceId: sourceId, features: features, dataId: dataId)
-        completion(.success(()))
+        applyMirroredStyleMutation(completion: completion) {
+            $0.addGeoJSONSourceFeatures(forSourceId: sourceId, features: features, dataId: dataId)
+        }
     }
 
     func updateGeoJSONSourceFeatures(sourceId: String, dataId: String, features: [Feature], completion: @escaping (Result<Void, Error>) -> Void) {
-        styleManager.updateGeoJSONSourceFeatures(forSourceId: sourceId, features: features, dataId: dataId)
-        completion(.success(()))
+        applyMirroredStyleMutation(completion: completion) {
+            $0.updateGeoJSONSourceFeatures(forSourceId: sourceId, features: features, dataId: dataId)
+        }
     }
 
     func removeGeoJSONSourceFeatures(sourceId: String, dataId: String, featureIds: [String], completion: @escaping (Result<Void, Error>) -> Void) {
-        styleManager.removeGeoJSONSourceFeatures(forSourceId: sourceId, featureIds: featureIds, dataId: dataId)
-        completion(.success(()))
+        applyMirroredStyleMutation(completion: completion) {
+            $0.removeGeoJSONSourceFeatures(forSourceId: sourceId, featureIds: featureIds, dataId: dataId)
+        }
     }
 
     func updateStyleImageSourceImage(sourceId: String, image: MbxImage, completion: @escaping (Result<Void, Error>) -> Void) {
@@ -230,20 +243,14 @@ final class StyleController: StyleManager {
             completion(.failure(FlutterError(code: StyleController.errorCode, message: "Could not initialize the image from the specified data.", details: nil)))
             return
         }
-        do {
-            try styleManager.updateImageSource(withId: sourceId, image: image)
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.updateImageSource(withId: sourceId, image: image)
         }
     }
 
     func removeStyleSource(sourceId: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        do {
-            try styleManager.removeSource(withId: sourceId)
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.removeSource(withId: sourceId)
         }
     }
 
@@ -262,11 +269,9 @@ final class StyleController: StyleManager {
     func setStyleTerrain(properties: String, completion: @escaping (Result<Void, Error>) -> Void) {
         let data = properties.data(using: String.Encoding.utf8)!
         let jsonObject = try? JSONSerialization.jsonObject(with: data, options: [])
-        do {
-            try styleManager.setTerrain(properties: jsonObject as? [String: Any] ?? [:])
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
+        let mappedProperties = jsonObject as? [String: Any] ?? [:]
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.setTerrain(properties: mappedProperties)
         }
     }
 
@@ -276,11 +281,8 @@ final class StyleController: StyleManager {
     }
 
     func setStyleTerrainProperty(property: String, value: Any, completion: @escaping (Result<Void, Error>) -> Void) {
-        do {
-            try styleManager.setTerrainProperty(property, value: value)
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.setTerrainProperty(property, value: value)
         }
     }
 
@@ -309,16 +311,27 @@ final class StyleController: StyleManager {
                                         right: Float(content.right),
                                         bottom: Float(content.bottom))
         }
+        let mappedStretchX = stretchX.compactMap { $0 }.map {
+            MapboxMaps.ImageStretches(first: Float($0.first), second: Float($0.second))
+        }
+        let mappedStretchY = stretchY.compactMap { $0 }.map {
+            MapboxMaps.ImageStretches(first: Float($0.first), second: Float($0.second))
+        }
         do {
             try styleManager.addImage(image,
                                          id: imageId,
                                          sdf: sdf,
-                                      stretchX: stretchX.compactMap {$0 }.map {
-                MapboxMaps.ImageStretches(first: Float($0.first), second: Float($0.second))
-
-            }, stretchY: stretchY.compactMap {$0 }.map {
-                MapboxMaps.ImageStretches(first: Float($0.first), second: Float($0.second))},
+                                      stretchX: mappedStretchX,
+                                      stretchY: mappedStretchY,
                                          content: imageContent)
+            replayStyleSink?.addStyleImage(
+                image,
+                id: imageId,
+                sdf: sdf,
+                stretchX: mappedStretchX,
+                stretchY: mappedStretchY,
+                content: imageContent
+            )
             completion(.success(()))
         } catch {
             completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
@@ -328,6 +341,7 @@ final class StyleController: StyleManager {
     func removeStyleImage(imageId: String, completion: @escaping (Result<Void, Error>) -> Void) {
         do {
             try styleManager.removeImage(withId: imageId)
+            replayStyleSink?.removeStyleImage(id: imageId)
             completion(.success(()))
         } catch {
             completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
@@ -364,11 +378,9 @@ final class StyleController: StyleManager {
     }
 
     func localizeLabels(locale: String, layerIds: [String]?, completion: @escaping (Result<Void, Error>) -> Void) {
-        do {
-            try styleManager.localizeLabels(into: Locale(identifier: locale), forLayerIds: layerIds)
-            completion(.success(()))
-        } catch {
-            completion(.failure(FlutterError(code: StyleController.errorCode, message: error.localizedDescription, details: nil)))
+        let locale = Locale(identifier: locale)
+        applyMirroredStyleMutation(completion: completion) {
+            try $0.localizeLabels(into: locale, forLayerIds: layerIds)
         }
     }
 

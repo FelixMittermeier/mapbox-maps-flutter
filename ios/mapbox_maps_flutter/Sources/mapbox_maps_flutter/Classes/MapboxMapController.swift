@@ -18,6 +18,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
     private let locationController: LocationController
     private let eventHandler: MapboxEventHandler
     private let viewportController: ViewportController
+    private let offscreenSnapshotter: OffscreenMapSnapshotter
     private let binaryMessenger: SuffixBinaryMessenger
     private let ownsMapView: Bool
 
@@ -49,6 +50,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
             mapView.isOpaque = isOpaque
         }
         mapboxMap = mapView.mapboxMap
+        offscreenSnapshotter = OffscreenMapSnapshotter(liveMap: mapboxMap)
 
         channel = FlutterMethodChannel(
             name: "plugins.flutter.io.\(channelSuffix)",
@@ -61,7 +63,10 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
             channelSuffix: String(channelSuffix)
         )
 
-        let styleController = StyleController(styleManager: mapboxMap)
+        let styleController = StyleController(
+            styleManager: mapboxMap,
+            replayStyleSink: offscreenSnapshotter
+        )
         StyleManagerSetup.setUp(binaryMessenger: binaryMessenger.messenger, api: styleController, messageChannelSuffix: binaryMessenger.suffix)
 
         let cameraController = CameraController(withMapboxMap: mapboxMap)
@@ -159,6 +164,18 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
             } catch {
                 result(FlutterError(code: "2342345", message: error.localizedDescription, details: nil))
             }
+        case "map#snapshotOffscreenRaw":
+            guard let arguments = methodCall.arguments as? [String: Any],
+                  let width = arguments["width"] as? Int,
+                  let height = arguments["height"] as? Int else {
+                result(FlutterError(
+                    code: "INVALID_OFFSCREEN_SNAPSHOT_SIZE",
+                    message: "width and height are required.",
+                    details: nil
+                ))
+                return
+            }
+            offscreenSnapshotter.capture(width: width, height: height, result: result)
         case "mapView#submitViewSizeHint":
             if let arguments = methodCall.arguments as? [String: Double],
                let width = arguments["width"], let height = arguments["height"] {
@@ -280,6 +297,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
 
     private func releaseMethodChannels() {
         channel.setMethodCallHandler(nil)
+        offscreenSnapshotter.dispose()
         locationController.dispose(restoreDefaultProvider: !ownsMapView)
         viewportController.dispose()
 

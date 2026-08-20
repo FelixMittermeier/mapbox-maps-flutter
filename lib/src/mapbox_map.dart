@@ -100,6 +100,20 @@ class MapWidgetDebugOptions {
       MapWidgetDebugOptions._(_MapWidgetDebugOptions.padding);
 }
 
+/// A logical-resolution RGBA8888 frame rendered independently of the live
+/// platform view.
+class OffscreenMapSnapshot {
+  const OffscreenMapSnapshot({
+    required this.rgbaBytes,
+    required this.width,
+    required this.height,
+  });
+
+  final Uint8List rgbaBytes;
+  final int width;
+  final int height;
+}
+
 extension on _MapWidgetDebugOptions {
   MapWidgetDebugOptions get widgetDebugOptions {
     switch (this) {
@@ -872,6 +886,17 @@ class MapboxMap extends ChangeNotifier {
   /// Returns a snapshot of the map.
   /// The snapshot is taken from the current state of the map.
   Future<Uint8List> snapshot() => _mapboxMapsPlatform.snapshot();
+
+  /// Renders the current map state with a persistent offscreen renderer and
+  /// returns uncompressed RGBA8888 pixels at logical resolution.
+  ///
+  /// Unlike [snapshot], this does not traverse the live UIKit view hierarchy.
+  /// It is currently supported on iOS only. Calls must be single-flight.
+  Future<OffscreenMapSnapshot> snapshotOffscreenRaw({
+    required int width,
+    required int height,
+  }) =>
+      _mapboxMapsPlatform.snapshotOffscreenRaw(width: width, height: height);
 
   /// Set whether legacy mode should be used for [snapshot].
   ///
