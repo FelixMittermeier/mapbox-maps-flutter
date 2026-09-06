@@ -138,8 +138,8 @@ class MapboxMapController(
     the MapView attached.
   */
   private class LifecycleHelper(
-    val parentLifecycle: Lifecycle,
-    val shouldDestroyOnDestroy: Boolean,
+    private var parentLifecycle: Lifecycle,
+    private var shouldDestroyOnDestroy: Boolean,
   ) : LifecycleOwner, DefaultLifecycleObserver {
 
     val lifecycleRegistry: LifecycleRegistry = LifecycleRegistry(this)
@@ -173,9 +173,23 @@ class MapboxMapController(
 
     override fun onDestroy(owner: LifecycleOwner) = propagateDestroyEvent()
 
-    fun dispose() {
+    fun reattach(parent: Lifecycle, destroyWithParent: Boolean) {
+      parentLifecycle.removeObserver(this)
+      parentLifecycle = parent
+      shouldDestroyOnDestroy = destroyWithParent
+      parentLifecycle.addObserver(this)
+    }
+
+    fun detach() {
       parentLifecycle.removeObserver(this)
       propagateDestroyEvent()
+    }
+
+    fun dispose() {
+      parentLifecycle.removeObserver(this)
+      // Also lets Mapbox unregister its Activity component callbacks. Calling
+      // MapView.onDestroy alone stops rendering but leaves those references live.
+      lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
     }
 
     private fun propagateDestroyEvent() {
@@ -264,7 +278,13 @@ class MapboxMapController(
         true -> context.shouldDestroyEngineWithHost()
         false -> true
       }
-      lifecycleHelper = LifecycleHelper(lifecycleProvider.getLifecycle()!!, shouldDestroyOnDestroy)
+      val parent = lifecycleProvider.getLifecycle()!!
+      val helper = lifecycleHelper
+      if (helper != null && helper.lifecycle.currentState != Lifecycle.State.DESTROYED) {
+        helper.reattach(parent, shouldDestroyOnDestroy)
+      } else {
+        lifecycleHelper = LifecycleHelper(parent, shouldDestroyOnDestroy)
+      }
 
       mapView?.setViewTreeLifecycleOwner(lifecycleHelper)
     }
@@ -276,9 +296,9 @@ class MapboxMapController(
     onFlutterViewAttachedCalled = false
 
     if (ownsMapView) {
-      lifecycleHelper?.dispose()
-      lifecycleHelper = null
-      mapView?.setViewTreeLifecycleOwner(null)
+      // Keep the map's lifecycle owner until actual disposal or reattachment.
+      // A retained engine can move the same platform view to a new Activity.
+      lifecycleHelper?.detach()
     }
   }
 
@@ -293,6 +313,10 @@ class MapboxMapController(
     lifecycleHelper = null
     if (ownsMapView) {
       mapView?.setViewTreeLifecycleOwner(null)
+      // A retained Flutter engine can outlive this platform view. Its lifecycle
+      // helper deliberately preserves maps on Activity detachment, but disposing
+      // an owned map must always release its renderer and native allocations.
+      mapView?.onDestroy()
     }
     mapView = null
     mapboxMap = null
