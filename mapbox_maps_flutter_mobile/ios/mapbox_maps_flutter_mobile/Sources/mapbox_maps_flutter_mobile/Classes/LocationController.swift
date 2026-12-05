@@ -1,8 +1,16 @@
+import Combine
+import CoreLocation
+import Flutter
+import MapboxCommon
 @_spi(Experimental) import MapboxMaps
 import UIKit
-import Flutter
 
 final class LocationController: _LocationComponentSettingsInterface {
+    private let customLocationSubject = CurrentValueSubject<[MapboxCommon.Location]?, Never>(nil)
+    private var defaultLocationDataModel: LocationDataModel?
+    private var customHeadingProvider: AppleLocationProvider?
+    private var puckRenderCancelable: AnyCancelable?
+
     // Native `puckType` conflates appearance with visibility (hiding == nil), so
     // we track the real config here and only project it onto `puckType` while
     // enabled, keeping `enabled` an independent setting as it is on Android.
@@ -52,6 +60,94 @@ final class LocationController: _LocationComponentSettingsInterface {
         var result = options.toFLT_SETTINGSLocationComponentSettings()
         result.enabled = isEnabled
         return result
+    }
+
+    func updateCustomLocation(arguments: Any?) throws {
+        guard let arguments = arguments as? [String: Any],
+              let longitude = (arguments["longitude"] as? NSNumber)?.doubleValue,
+              let latitude = (arguments["latitude"] as? NSNumber)?.doubleValue,
+              let timestampMilliseconds = (arguments["timestamp"] as? NSNumber)?.doubleValue,
+              longitude.isFinite,
+              latitude.isFinite,
+              timestampMilliseconds.isFinite,
+              (-180...180).contains(longitude),
+              (-90...90).contains(latitude) else {
+            throw FlutterError(
+                code: "INVALID_LOCATION",
+                message: "A finite longitude, latitude, and timestamp in range are required.",
+                details: nil)
+        }
+
+        useCustomLocationProvider()
+
+        let optionalDouble: (String, Bool) -> Double? = { key, nonnegative in
+            guard let value = (arguments[key] as? NSNumber)?.doubleValue,
+                  value.isFinite,
+                  !nonnegative || value >= 0 else { return nil }
+            return value
+        }
+        let bearing = optionalDouble("bearing", true).map { $0.truncatingRemainder(dividingBy: 360) }
+        let location = MapboxCommon.Location(
+            coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
+            timestamp: Date(timeIntervalSince1970: timestampMilliseconds / 1_000),
+            altitude: optionalDouble("altitude", false),
+            horizontalAccuracy: optionalDouble("horizontalAccuracy", true),
+            verticalAccuracy: optionalDouble("verticalAccuracy", true),
+            speed: optionalDouble("speed", true),
+            speedAccuracy: optionalDouble("speedAccuracy", true),
+            bearing: bearing,
+            bearingAccuracy: optionalDouble("bearingAccuracy", true),
+            floor: (arguments["floor"] as? NSNumber)?.intValue,
+            source: "mapbox_maps_flutter")
+        customLocationSubject.send([location])
+    }
+
+    func useCustomLocationProvider() {
+        guard defaultLocationDataModel == nil else { return }
+        defaultLocationDataModel = mapView.location.dataModel
+        let headingProvider = AppleLocationProvider()
+        customHeadingProvider = headingProvider
+        mapView.location.dataModel = LocationDataModel(
+            location: customLocationSubject.compactMap { $0 }.eraseToAnyPublisher(),
+            heading: headingProvider.onHeadingUpdate.eraseToAnyPublisher())
+    }
+
+    func restoreDefaultLocationProvider() {
+        guard let defaultLocationDataModel else { return }
+        mapView.location.dataModel = defaultLocationDataModel
+        clearCustomLocationProvider()
+    }
+
+    func setPuckPositionChangedListener(_ listener: ((CLLocationCoordinate2D) -> Void)?) {
+        puckRenderCancelable?.cancel()
+        var previousCoordinate: CLLocationCoordinate2D?
+        puckRenderCancelable = listener.map { callback in
+            mapView.location.onPuckRender.observe { data in
+                let coordinate = data.location.coordinate
+                if let previousCoordinate,
+                   previousCoordinate.latitude == coordinate.latitude,
+                   previousCoordinate.longitude == coordinate.longitude {
+                    return
+                }
+                previousCoordinate = coordinate
+                callback(coordinate)
+            }
+        }
+    }
+
+    func dispose(restoreDefaultProvider: Bool) {
+        setPuckPositionChangedListener(nil)
+        if restoreDefaultProvider {
+            self.restoreDefaultLocationProvider()
+        } else {
+            clearCustomLocationProvider()
+        }
+    }
+
+    private func clearCustomLocationProvider() {
+        defaultLocationDataModel = nil
+        customHeadingProvider = nil
+        customLocationSubject.send(nil)
     }
 
     private let mapView: MapView

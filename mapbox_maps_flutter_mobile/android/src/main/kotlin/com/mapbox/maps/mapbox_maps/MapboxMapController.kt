@@ -110,8 +110,8 @@ class MapboxMapController(
     the MapView attached.
   */
   private class LifecycleHelper(
-    val parentLifecycle: Lifecycle,
-    val shouldDestroyOnDestroy: Boolean,
+    private var parentLifecycle: Lifecycle,
+    private var shouldDestroyOnDestroy: Boolean,
   ) : LifecycleOwner, DefaultLifecycleObserver {
 
     val lifecycleRegistry: LifecycleRegistry = LifecycleRegistry(this)
@@ -145,9 +145,23 @@ class MapboxMapController(
 
     override fun onDestroy(owner: LifecycleOwner) = propagateDestroyEvent()
 
-    fun dispose() {
+    fun reattach(parent: Lifecycle, destroyWithParent: Boolean) {
+      parentLifecycle.removeObserver(this)
+      parentLifecycle = parent
+      shouldDestroyOnDestroy = destroyWithParent
+      parentLifecycle.addObserver(this)
+    }
+
+    fun detach() {
       parentLifecycle.removeObserver(this)
       propagateDestroyEvent()
+    }
+
+    fun dispose() {
+      parentLifecycle.removeObserver(this)
+      // Also lets Mapbox unregister its Activity component callbacks. Calling
+      // MapView.onDestroy alone stops rendering but leaves those references live.
+      lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
     }
 
     private fun propagateDestroyEvent() {
@@ -163,6 +177,8 @@ class MapboxMapController(
   init {
     this.messenger = messenger
     this.channelSuffix = channelSuffix.toString()
+    methodChannel = MethodChannel(messenger, "plugins.flutter.io.$channelSuffix")
+    methodChannel.setMethodCallHandler(this)
 
     val mapView = externalMapView ?: FlutterMapView(context, mapInitOptions)
     ownsMapView = externalMapView == null
@@ -185,7 +201,14 @@ class MapboxMapController(
     compassController = CompassController(mapView)
     indoorSelectorController = IndoorSelectorController(mapView)
     indoorController = IndoorController(mapboxMap, messenger, this.channelSuffix)
-    viewportController = ViewportController(mapView.viewport, mapView.camera, context, mapboxMap)
+    viewportController = ViewportController(
+      mapView.viewport,
+      mapView.camera,
+      context,
+      mapboxMap
+    ) { statusChange ->
+      methodChannel.invokeMethod("viewport#onStatusChanged", statusChange)
+    }
     performanceStatisticsController = PerformanceStatisticsController(mapboxMap, this.messenger, this.channelSuffix)
     mapRecorderController = MapRecorderController(mapboxMap)
     changeUserAgent(pluginVersion)
@@ -207,9 +230,6 @@ class MapboxMapController(
     _ViewportMessenger.setUp(messenger, viewportController, this.channelSuffix)
     _PerformanceStatisticsApi.setUp(messenger, performanceStatisticsController, this.channelSuffix)
     _MapRecorderMessenger.setUp(messenger, mapRecorderController, this.channelSuffix)
-
-    methodChannel = MethodChannel(messenger, "plugins.flutter.io.$channelSuffix")
-    methodChannel.setMethodCallHandler(this)
     methodChannel.invokeMethod("mapView#onMapCreated", null)
   }
 
@@ -233,7 +253,13 @@ class MapboxMapController(
         true -> context.shouldDestroyEngineWithHost()
         false -> true
       }
-      lifecycleHelper = LifecycleHelper(lifecycleProvider.getLifecycle()!!, shouldDestroyOnDestroy)
+      val parent = lifecycleProvider.getLifecycle()!!
+      val helper = lifecycleHelper
+      if (helper != null && helper.lifecycle.currentState != Lifecycle.State.DESTROYED) {
+        helper.reattach(parent, shouldDestroyOnDestroy)
+      } else {
+        lifecycleHelper = LifecycleHelper(parent, shouldDestroyOnDestroy)
+      }
 
       mapView?.setViewTreeLifecycleOwner(lifecycleHelper)
     }
@@ -245,9 +271,9 @@ class MapboxMapController(
     onFlutterViewAttachedCalled = false
 
     if (ownsMapView) {
-      lifecycleHelper?.dispose()
-      lifecycleHelper = null
-      mapView?.setViewTreeLifecycleOwner(null)
+      // Keep the map's lifecycle owner until actual disposal or reattachment.
+      // A retained engine can move the same platform view to a new Activity.
+      lifecycleHelper?.detach()
     }
   }
 
@@ -257,13 +283,19 @@ class MapboxMapController(
     }
 
     eventHandler.dispose()
+    locationComponentController.dispose(restoreDefaultProvider = !ownsMapView)
     lifecycleHelper?.dispose()
     lifecycleHelper = null
     if (ownsMapView) {
       mapView?.setViewTreeLifecycleOwner(null)
+      // A retained Flutter engine can outlive this platform view. Its lifecycle
+      // helper deliberately preserves maps on Activity detachment, but disposing
+      // an owned map must always release its renderer and native allocations.
+      mapView?.onDestroy()
     }
     mapView = null
     mapboxMap = null
+    viewportController.dispose()
     methodChannel.setMethodCallHandler(null)
 
     StyleManager.setUp(messenger, null, channelSuffix)
@@ -309,6 +341,59 @@ class MapboxMapController(
       }
       "mapView#submitViewSizeHint" -> {
         result.success(null) // no-op on this platform
+      }
+      "location#updateCustomLocation" -> {
+        val longitude = call.argument<Number>("longitude")?.toDouble()
+        val latitude = call.argument<Number>("latitude")?.toDouble()
+        if (longitude == null || latitude == null || !longitude.isFinite() || !latitude.isFinite() || longitude !in -180.0..180.0 || latitude !in -90.0..90.0) {
+          result.error("INVALID_LOCATION", "A finite longitude and latitude in range are required.", null)
+          return
+        }
+        val horizontalAccuracy = call.argument<Number>("horizontalAccuracy")?.toDouble()?.takeIf { it.isFinite() && it >= 0 }
+        val bearing = call.argument<Number>("bearing")?.toDouble()?.takeIf { it.isFinite() && it >= 0 }?.rem(360.0)
+        locationComponentController.updateCustomLocation(longitude, latitude, horizontalAccuracy, bearing)
+        result.success(null)
+      }
+      "location#useCustomLocationProvider" -> {
+        locationComponentController.useCustomLocationProvider()
+        result.success(null)
+      }
+      "location#restoreDefaultLocationProvider" -> {
+        locationComponentController.restoreDefaultLocationProvider()
+        result.success(null)
+      }
+      "location#setPuckPositionChangedListener" -> {
+        val enabled = call.argument<Boolean>("enabled") == true
+        locationComponentController.setPuckPositionChangedListener(if (enabled) { point ->
+          methodChannel.invokeMethod(
+            "location#onPuckPositionChanged",
+            mapOf("longitude" to point.longitude(), "latitude" to point.latitude())
+          )
+        } else null)
+        result.success(null)
+      }
+      "viewport#updateSettings" -> {
+        val transitionsToIdle =
+          call.argument<Boolean>("transitionsToIdleUponUserInteraction")
+        if (transitionsToIdle == null) {
+          result.error(
+            "INVALID_VIEWPORT_OPTIONS",
+            "transitionsToIdleUponUserInteraction is required.",
+            null
+          )
+          return
+        }
+        viewportController.updateSettings(transitionsToIdle)
+        result.success(null)
+      }
+      "viewport#getStatus" -> {
+        result.success(viewportController.getStatus())
+      }
+      "viewport#setStatusChangedListener" -> {
+        viewportController.setStatusChangedListener(
+          call.argument<Boolean>("enabled") == true
+        )
+        result.success(null)
       }
       else -> {
         result.notImplemented()

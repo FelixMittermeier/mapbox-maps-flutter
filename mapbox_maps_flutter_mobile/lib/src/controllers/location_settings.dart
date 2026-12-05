@@ -1,10 +1,13 @@
 part of 'package:mapbox_maps_flutter_mobile/mapbox_maps_flutter_mobile.dart';
 
 /// Shows a location puck on the map.
-class LocationSettings implements LocationSettingsPlatformInterface {
+class LocationSettings
+    implements LocationSettingsPlatformInterface, NativeLocationProvider {
   final _LocationComponentSettingsInterface _api;
 
-  LocationSettings._(this._api);
+  final _MapboxMapsPlatform _platform;
+
+  LocationSettings._(this._api, this._platform);
 
   /// Returns the currently applied settings, populated with default
   /// values for any fields not explicitly modified via [updateSettings].
@@ -32,6 +35,28 @@ class LocationSettings implements LocationSettingsPlatformInterface {
           settings.locationPuck?.locationPuck3D?.modelUri,
         );
     await _api.updateSettings(settings, useDefaultPuck2D);
+  }
+
+  @override
+  Future<void> updateCustomLocation(LocationProviderUpdate update) {
+    return _platform.updateCustomLocation(update);
+  }
+
+  @override
+  Future<void> useCustomLocationProvider() {
+    return _platform.useCustomLocationProvider();
+  }
+
+  @override
+  Future<void> restoreDefaultLocationProvider() {
+    return _platform.restoreDefaultLocationProvider();
+  }
+
+  @override
+  Future<void> setPuckPositionChangedListener(
+    OnPuckPositionChangedListener? listener,
+  ) {
+    return _platform.setPuckPositionChangedListener(listener);
   }
 }
 

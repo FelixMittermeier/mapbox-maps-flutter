@@ -27,10 +27,15 @@ import com.mapbox.maps.plugin.animation.CameraAnimationsPlugin
 import com.mapbox.maps.plugin.animation.MapAnimationOptions
 import com.mapbox.maps.plugin.viewport.CompletionListener
 import com.mapbox.maps.plugin.viewport.ViewportPlugin
+import com.mapbox.maps.plugin.viewport.ViewportStatus
+import com.mapbox.maps.plugin.viewport.ViewportStatusObserver
 import com.mapbox.maps.plugin.viewport.data.DefaultViewportTransitionOptions
 import com.mapbox.maps.plugin.viewport.data.FollowPuckViewportStateBearing
 import com.mapbox.maps.plugin.viewport.data.FollowPuckViewportStateOptions
 import com.mapbox.maps.plugin.viewport.data.OverviewViewportStateOptions
+import com.mapbox.maps.plugin.viewport.data.ViewportStatusChangeReason
+import com.mapbox.maps.plugin.viewport.state.FollowPuckViewportState
+import com.mapbox.maps.plugin.viewport.state.OverviewViewportState
 import com.mapbox.maps.plugin.viewport.state.ViewportState
 import com.mapbox.maps.plugin.viewport.state.ViewportStateDataObserver
 import com.mapbox.maps.plugin.viewport.transition.ViewportTransition
@@ -39,8 +44,11 @@ class ViewportController(
   private val viewportPlugin: ViewportPlugin,
   private val cameraPlugin: CameraAnimationsPlugin,
   private val context: Context,
-  private val mapboxMap: MapboxMap
-) : _ViewportMessenger {
+  private val mapboxMap: MapboxMap,
+  private val onStatusChanged: (Map<String, Any>) -> Unit
+) : _ViewportMessenger, ViewportStatusObserver {
+
+  private var isObservingStatus = false
 
   override fun transition(
     stateStorage: _ViewportStateStorage,
@@ -64,6 +72,72 @@ class ViewportController(
       callback(Result.success(false))
     }
   }
+
+  fun updateSettings(transitionsToIdleUponUserInteraction: Boolean) {
+    viewportPlugin.options = viewportPlugin.options.toBuilder()
+      .transitionsToIdleUponUserInteraction(transitionsToIdleUponUserInteraction)
+      .build()
+  }
+
+  fun getStatus(): Map<String, Any> = viewportPlugin.status.toMap()
+
+  fun setStatusChangedListener(enabled: Boolean) {
+    if (enabled == isObservingStatus) {
+      return
+    }
+    isObservingStatus = enabled
+    if (enabled) {
+      viewportPlugin.addStatusObserver(this)
+    } else {
+      viewportPlugin.removeStatusObserver(this)
+    }
+  }
+
+  override fun onViewportStatusChanged(
+    fromStatus: ViewportStatus,
+    toStatus: ViewportStatus,
+    reason: ViewportStatusChangeReason
+  ) {
+    onStatusChanged(
+      mapOf(
+        "from" to fromStatus.toMap(),
+        "to" to toStatus.toMap(),
+        "reason" to reason.toFlutterValue()
+      )
+    )
+  }
+
+  fun dispose() {
+    setStatusChangedListener(false)
+  }
+}
+
+private fun ViewportStatus.toMap(): Map<String, Any> = when (this) {
+  ViewportStatus.Idle -> mapOf("kind" to "idle")
+  is ViewportStatus.State -> mapOf(
+    "kind" to "state",
+    "stateKind" to state.toFlutterValue()
+  )
+  is ViewportStatus.Transition -> mapOf(
+    "kind" to "transition",
+    "stateKind" to toState.toFlutterValue()
+  )
+}
+
+private fun ViewportState.toFlutterValue(): String = when (this) {
+  is FollowPuckViewportState -> "followPuck"
+  is OverviewViewportState -> "overview"
+  is StyleDefaultViewportState -> "styleDefault"
+  else -> "unknown"
+}
+
+private fun ViewportStatusChangeReason.toFlutterValue(): String = when (this) {
+  ViewportStatusChangeReason.TRANSITION_STARTED -> "transitionStarted"
+  ViewportStatusChangeReason.TRANSITION_SUCCEEDED -> "transitionSucceeded"
+  ViewportStatusChangeReason.TRANSITION_FAILED -> "transitionFailed"
+  ViewportStatusChangeReason.USER_INTERACTION -> "userInteraction"
+  ViewportStatusChangeReason.IDLE_REQUESTED -> "idleRequested"
+  else -> "unknown"
 }
 
 fun ViewportPlugin.transitionFromFLTTransition(

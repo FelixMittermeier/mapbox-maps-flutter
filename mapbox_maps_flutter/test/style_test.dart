@@ -806,6 +806,16 @@ void main() {
 
     // ===== Layers =====
 
+    test('typed layers retain their requested position', () async {
+      final layer = BackgroundLayer(id: 'background');
+      final position = LayerPosition(below: 'route');
+      await style.addLayer(layer, position);
+      expect(mockImpl.lastLayerPosition, same(position));
+      mockImpl.lastLayerPosition = null;
+      await style.addPersistentLayer(layer, position);
+      expect(mockImpl.lastLayerPosition, same(position));
+    });
+
     test('addStyleLayer delegates to interface', () async {
       await style.addStyleLayer('{"id": "layer-1"}', null);
 

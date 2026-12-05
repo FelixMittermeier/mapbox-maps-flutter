@@ -9,7 +9,6 @@ import com.mapbox.maps.MapOptions
 import com.mapbox.maps.Style
 import com.mapbox.maps.applyDefaultParams
 import com.mapbox.maps.mapbox_maps.pigeons._MapInterface
-import com.mapbox.maps.module.telemetry.UiFramework
 import com.mapbox.maps.plugin.Plugin
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.BinaryMessenger
@@ -46,9 +45,7 @@ class MapboxMapFactory(
       plugins = MapInitOptions.defaultPluginList + Plugin.Mapbox(Plugin.MAPBOX_INDOOR_SELECTOR_PLUGIN_ID),
       textureView = textureView,
       styleUri = styleUri
-    ).apply {
-      uiFramework = UiFramework.FLUTTER
-    }
+    )
     mapCounter.increment()
 
     val externalMapView = pendingMapView

@@ -16,8 +16,12 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
     private let gesturesController: GesturesController?
     private let interactionsController: InteractionsController?
     private let indoorController: IndoorController?
+    private let locationController: LocationController
     private let eventHandler: MapboxEventHandler
+    private let viewportController: ViewportController
+    private let offscreenSnapshotter: OffscreenMapSnapshotter
     private let binaryMessenger: SuffixBinaryMessenger
+    private let ownsMapView: Bool
 
     public func view() -> UIView {
         return mapView
@@ -34,6 +38,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
         isOpaque: Bool = true
     ) {
         binaryMessenger = SuffixBinaryMessenger(messenger: registrar.messenger(), suffix: String(channelSuffix))
+        ownsMapView = externalMapView == nil
         _ = SettingsServiceFactory.getInstanceFor(.nonPersistent)
             .set(key: "com.mapbox.common.telemetry.internal.custom_user_agent_fragment", value: "FlutterPlugin/\(pluginVersion)")
 
@@ -46,6 +51,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
             mapView.isOpaque = isOpaque
         }
         mapboxMap = mapView.mapboxMap
+        offscreenSnapshotter = OffscreenMapSnapshotter(liveMap: mapboxMap)
 
         channel = FlutterMethodChannel(
             name: "plugins.flutter.io.\(channelSuffix)",
@@ -58,7 +64,10 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
             channelSuffix: String(channelSuffix)
         )
 
-        let styleController = StyleController(styleManager: mapboxMap)
+        let styleController = StyleController(
+            styleManager: mapboxMap,
+            replayStyleSink: offscreenSnapshotter
+        )
         StyleManagerSetup.setUp(binaryMessenger: binaryMessenger.messenger, api: styleController, messageChannelSuffix: binaryMessenger.suffix)
 
         let cameraController = CameraController(withMapboxMap: mapboxMap)
@@ -73,7 +82,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
         let animationController = AnimationController(withMapView: mapView)
         _AnimationManagerSetup.setUp(binaryMessenger: binaryMessenger.messenger, api: animationController, messageChannelSuffix: binaryMessenger.suffix)
 
-        let locationController = LocationController(withMapView: mapView)
+        locationController = LocationController(withMapView: mapView)
         _LocationComponentSettingsInterfaceSetup.setUp(binaryMessenger: binaryMessenger.messenger, api: locationController, messageChannelSuffix: binaryMessenger.suffix)
 
         gesturesController = GesturesController(withMapView: mapView, messenger: binaryMessenger)
@@ -102,7 +111,7 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
         annotationController = AnnotationController(withMapView: mapView, messenger: binaryMessenger)
         annotationController!.setup()
 
-        let viewportController = ViewportController(
+        viewportController = ViewportController(
             viewportManager: mapView.viewport,
             cameraManager: mapView.camera,
             mapboxMap: mapboxMap
@@ -147,6 +156,18 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
         case "platform#releaseMethodChannels":
             dispose()
             result(nil)
+        case "map#snapshotOffscreenRaw":
+            guard let arguments = methodCall.arguments as? [String: Any],
+                  let width = arguments["width"] as? Int,
+                  let height = arguments["height"] as? Int else {
+                result(FlutterError(
+                    code: "INVALID_OFFSCREEN_SNAPSHOT_SIZE",
+                    message: "width and height are required.",
+                    details: nil
+                ))
+                return
+            }
+            offscreenSnapshotter.capture(width: width, height: height, result: result)
         case "mapView#submitViewSizeHint":
             if let arguments = methodCall.arguments as? [String: Double],
                let width = arguments["width"], let height = arguments["height"] {
@@ -158,6 +179,58 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
                 mapView.superview?.frame = CGRect(origin: .zero, size: size)
             }
             result(nil)
+        case "location#updateCustomLocation":
+            do {
+                try locationController.updateCustomLocation(arguments: methodCall.arguments)
+                result(nil)
+            } catch {
+                result(error)
+            }
+        case "location#useCustomLocationProvider":
+            locationController.useCustomLocationProvider()
+            result(nil)
+        case "location#restoreDefaultLocationProvider":
+            locationController.restoreDefaultLocationProvider()
+            result(nil)
+        case "location#setPuckPositionChangedListener":
+            let enabled = (methodCall.arguments as? [String: Any])?["enabled"] as? Bool == true
+            if enabled {
+                locationController.setPuckPositionChangedListener { [weak self] coordinate in
+                    self?.channel.invokeMethod(
+                        "location#onPuckPositionChanged",
+                        arguments: ["longitude": coordinate.longitude, "latitude": coordinate.latitude]
+                    )
+                }
+            } else {
+                locationController.setPuckPositionChangedListener(nil)
+            }
+            result(nil)
+        case "viewport#updateSettings":
+            guard let arguments = methodCall.arguments as? [String: Any],
+                  let transitionsToIdle = arguments["transitionsToIdleUponUserInteraction"] as? Bool
+            else {
+                result(FlutterError(
+                    code: "INVALID_VIEWPORT_OPTIONS",
+                    message: "transitionsToIdleUponUserInteraction is required.",
+                    details: nil
+                ))
+                return
+            }
+            viewportController.updateSettings(
+                transitionsToIdleUponUserInteraction: transitionsToIdle
+            )
+            result(nil)
+        case "viewport#getStatus":
+            result(viewportController.getStatus())
+        case "viewport#setStatusChangedListener":
+            let enabled = (methodCall.arguments as? [String: Any])?["enabled"] as? Bool == true
+            viewportController.setStatusChangedListener(
+                enabled: enabled,
+                onStatusChanged: enabled ? { [weak self] change in
+                    self?.channel.invokeMethod("viewport#onStatusChanged", arguments: change)
+                } : nil
+            )
+            result(nil)
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -166,6 +239,9 @@ public final class MapboxMapController: NSObject, FlutterPlatformView {
     private func dispose() {
         channel.setMethodCallHandler(nil)
         eventHandler.dispose()
+        offscreenSnapshotter.dispose()
+        locationController.dispose(restoreDefaultProvider: !ownsMapView)
+        viewportController.dispose()
 
         StyleManagerSetup.setUp(binaryMessenger: binaryMessenger.messenger, api: nil, messageChannelSuffix: binaryMessenger.suffix)
         _CameraManagerSetup.setUp(binaryMessenger: binaryMessenger.messenger, api: nil, messageChannelSuffix: binaryMessenger.suffix)

@@ -24,6 +24,7 @@ export 'src/interfaces/location_settings_interface.dart';
 export 'src/interfaces/log_configuration_interface.dart';
 export 'src/interfaces/map_recorder_interface.dart';
 export 'src/interfaces/mapbox_map_interface.dart';
+export 'src/interfaces/native_map_controls.dart';
 export 'src/interfaces/mapbox_maps_options_interface.dart';
 export 'src/interfaces/mapbox_options_interface.dart';
 export 'src/interfaces/offline_interface.dart';

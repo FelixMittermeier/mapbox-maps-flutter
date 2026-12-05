@@ -186,6 +186,9 @@ class _MapWidgetState extends State<MapWidget> {
   Widget build(BuildContext context) {
     final Map<String, dynamic> creationParams = <String, dynamic>{
       'mapOptions': widget.mapOptions,
+      if (widget.viewport case final CameraViewportState camera
+          when widget.viewportTransition == null)
+        'cameraOptions': camera._toStorage().options,
       'textureView': widget.textureView,
       'styleUri': widget._styleUri,
       'channelSuffix': _mapboxMapsPlatform.channelSuffix,
@@ -271,9 +274,9 @@ class _MapWidgetState extends State<MapWidget> {
     final viewportAnimation = widget.viewportTransition;
     final completion = widget.viewportTransitionCompletion;
 
-    final result = await mapboxMap._viewportMessenger.transition(
-      currentViewport._toStorage(),
-      viewportAnimation?._toStorage(),
+    final result = await mapboxMap.viewport.transitionTo(
+      currentViewport,
+      transition: viewportAnimation,
     );
 
     if (mounted && gen == _viewportGeneration) {

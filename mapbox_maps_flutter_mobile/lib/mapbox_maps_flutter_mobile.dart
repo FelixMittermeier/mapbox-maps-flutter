@@ -11,7 +11,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
 import 'package:mapbox_maps_flutter_platform_interface/mapbox_maps_flutter_platform_interface_internal.dart';
-import 'package:turf/turf.dart' show Feature, LineString, Point, Polygon;
+import 'package:turf/turf.dart'
+    show Feature, LineString, Point, Polygon, Position;
 
 import 'src/internal/style_image_wire.dart';
 import 'src/package_info.dart';
@@ -61,6 +62,7 @@ part 'src/offline/offline_manager.dart';
 part 'src/offline/tile_store.dart';
 part 'src/offline/offline_switch.dart';
 part 'src/viewport/viewport_internal.dart';
+part 'src/viewport/viewport_manager.dart';
 part 'src/viewport/states/viewport_state.dart';
 part 'src/viewport/states/overview_viewport_state.dart';
 part 'src/viewport/states/follow_puck_viewport_state.dart';

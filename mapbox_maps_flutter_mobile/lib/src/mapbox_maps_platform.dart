@@ -14,6 +14,8 @@ class _MapboxMapsPlatform {
   );
   final BinaryMessenger binaryMessenger;
   final int channelSuffix;
+  OnPuckPositionChangedListener? _onPuckPositionChangedListener;
+  OnViewportStatusChangedListener? _onViewportStatusChangedListener;
 
   /// Called when the native [MapboxMapController] has finished initializing
   /// and all Pigeon channels are registered.
@@ -33,6 +35,22 @@ class _MapboxMapsPlatform {
       );
 
   Future<dynamic> _handleMethodCall(MethodCall call) async {
+    if (call.method == 'location#onPuckPositionChanged') {
+      final arguments = (call.arguments as Map).cast<String, Object?>();
+      final longitude = (arguments['longitude'] as num).toDouble();
+      final latitude = (arguments['latitude'] as num).toDouble();
+      _onPuckPositionChangedListener?.call(
+        Point(coordinates: Position(longitude, latitude)),
+      );
+      return;
+    }
+    if (call.method == 'viewport#onStatusChanged') {
+      final arguments = (call.arguments as Map).cast<Object?, Object?>();
+      _onViewportStatusChangedListener?.call(
+        ViewportStatusChange.fromMap(arguments),
+      );
+      return;
+    }
     switch (call.method) {
       case 'mapView#onMapCreated':
         onNativeMapCreated?.call();
@@ -145,7 +163,108 @@ class _MapboxMapsPlatform {
     );
   }
 
+  Future<void> updateCustomLocation(LocationProviderUpdate update) {
+    return _channel.invokeMethod(
+      'location#updateCustomLocation',
+      update.toMap(),
+    );
+  }
+
+  Future<void> useCustomLocationProvider() {
+    return _channel.invokeMethod('location#useCustomLocationProvider');
+  }
+
+  Future<void> restoreDefaultLocationProvider() {
+    return _channel.invokeMethod('location#restoreDefaultLocationProvider');
+  }
+
+  Future<void> setPuckPositionChangedListener(
+    OnPuckPositionChangedListener? listener,
+  ) async {
+    final previousListener = _onPuckPositionChangedListener;
+    _onPuckPositionChangedListener = listener;
+    try {
+      await _channel.invokeMethod(
+        'location#setPuckPositionChangedListener',
+        <String, Object>{'enabled': listener != null},
+      );
+    } catch (_) {
+      _onPuckPositionChangedListener = previousListener;
+      rethrow;
+    }
+  }
+
+  Future<void> updateViewportSettings(ViewportOptions options) {
+    return _channel.invokeMethod('viewport#updateSettings', options.toMap());
+  }
+
+  Future<ViewportStatus> getViewportStatus() async {
+    final result = await _channel.invokeMapMethod<Object?, Object?>(
+      'viewport#getStatus',
+    );
+    if (result == null) {
+      throw StateError('Native viewport returned no status.');
+    }
+    return ViewportStatus.fromMap(result);
+  }
+
+  Future<void> setViewportStatusChangedListener(
+    OnViewportStatusChangedListener? listener,
+  ) async {
+    final previousListener = _onViewportStatusChangedListener;
+    _onViewportStatusChangedListener = listener;
+    try {
+      await _channel.invokeMethod(
+        'viewport#setStatusChangedListener',
+        <String, Object>{'enabled': listener != null},
+      );
+    } catch (_) {
+      _onViewportStatusChangedListener = previousListener;
+      rethrow;
+    }
+  }
+
+  Future<OffscreenMapSnapshot> snapshotOffscreenRaw({
+    required int width,
+    required int height,
+  }) async {
+    final value = await _channel.invokeMapMethod<Object?, Object?>(
+      'map#snapshotOffscreenRaw',
+      <String, Object>{'width': width, 'height': height},
+    );
+    if (value == null) {
+      throw StateError('Native offscreen snapshot returned no data.');
+    }
+    final bytes = value['bytes'];
+    if (bytes is! Uint8List) {
+      throw StateError('Native offscreen snapshot returned invalid pixels.');
+    }
+    final snapshotWidth = value['width'];
+    final snapshotHeight = value['height'];
+    if (snapshotWidth is! num || snapshotHeight is! num) {
+      throw StateError(
+        'Native offscreen snapshot returned invalid dimensions.',
+      );
+    }
+    final decodedWidth = snapshotWidth.toInt();
+    final decodedHeight = snapshotHeight.toInt();
+    if (decodedWidth <= 0 ||
+        decodedHeight <= 0 ||
+        bytes.lengthInBytes != decodedWidth * decodedHeight * 4) {
+      throw StateError(
+        'Native offscreen snapshot returned malformed RGBA data.',
+      );
+    }
+    return OffscreenMapSnapshot(
+      rgbaBytes: bytes,
+      width: decodedWidth,
+      height: decodedHeight,
+    );
+  }
+
   void dispose() async {
+    _onPuckPositionChangedListener = null;
+    _onViewportStatusChangedListener = null;
     onNativeMapCreated = null;
     try {
       await _channel.invokeMethod('platform#releaseMethodChannels');

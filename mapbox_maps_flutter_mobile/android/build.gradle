@@ -34,6 +34,13 @@ rootProject.allprojects {
 
 apply plugin: 'com.android.library'
 
+def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0] as int
+def kotlinFlag = project.findProperty("android.builtInKotlin")
+def builtInKotlin = kotlinFlag == null ? agpMajor >= 9 : kotlinFlag.toBoolean()
+if (!builtInKotlin) {
+    apply plugin: 'kotlin-android'
+}
+
 android {
     compileSdk flutter.compileSdkVersion
 
@@ -51,9 +58,11 @@ android {
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8
+if (!builtInKotlin) {
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8
+        }
     }
 }
 
@@ -65,7 +74,9 @@ if (file("$rootDir/gradle/ktlint.gradle").exists() && file("$rootDir/gradle/lint
 }
 
 dependencies {
-    implementation "com.mapbox.maps:android-ndk27:11.36.1"
+    implementation("com.mapbox.maps:android-ndk27:11.36.1") {
+        version { strictly "11.36.1" }
+    }
 
     implementation "androidx.annotation:annotation:1.5.0"
     implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.6.2"

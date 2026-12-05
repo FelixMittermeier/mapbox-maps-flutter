@@ -3,10 +3,12 @@ import Foundation
 import Flutter
 @_implementationOnly import MapboxCommon_Private.MBXLog_Internal
 
-final class ViewportController: _ViewportMessenger {
+final class ViewportController: _ViewportMessenger, ViewportStatusObserver {
     private let viewportManager: ViewportManager
     private let cameraManager: CameraAnimationsManager
     private let mapboxMap: MapboxMap
+    private var isObservingStatus = false
+    private var onStatusChanged: (([String: Any]) -> Void)?
 
     init(
         viewportManager: ViewportManager,
@@ -16,6 +18,44 @@ final class ViewportController: _ViewportMessenger {
         self.viewportManager = viewportManager
         self.cameraManager = cameraManager
         self.mapboxMap = mapboxMap
+    }
+
+    func updateSettings(transitionsToIdleUponUserInteraction: Bool) {
+        viewportManager.options.transitionsToIdleUponUserInteraction = transitionsToIdleUponUserInteraction
+    }
+
+    func getStatus() -> [String: Any] {
+        viewportManager.status.toFlutterValue()
+    }
+
+    func setStatusChangedListener(
+        enabled: Bool,
+        onStatusChanged: (([String: Any]) -> Void)?
+    ) {
+        self.onStatusChanged = onStatusChanged
+        guard enabled != isObservingStatus else { return }
+        isObservingStatus = enabled
+        if enabled {
+            viewportManager.addStatusObserver(self)
+        } else {
+            viewportManager.removeStatusObserver(self)
+        }
+    }
+
+    func viewportStatusDidChange(
+        from fromStatus: ViewportStatus,
+        to toStatus: ViewportStatus,
+        reason: ViewportStatusChangeReason
+    ) {
+        onStatusChanged?([
+            "from": fromStatus.toFlutterValue(),
+            "to": toStatus.toFlutterValue(),
+            "reason": reason.toFlutterValue()
+        ])
+    }
+
+    func dispose() {
+        setStatusChangedListener(enabled: false, onStatusChanged: nil)
     }
 
     // MARK: - ViewportManager
@@ -33,6 +73,53 @@ final class ViewportController: _ViewportMessenger {
         } catch {
             viewportManager.idle()
             Log.error(forMessage: "Viewport", category: error.localizedDescription)
+        }
+    }
+}
+
+private extension ViewportStatus {
+    func toFlutterValue() -> [String: Any] {
+        switch self {
+        case .idle:
+            return ["kind": "idle"]
+        case .state(let state):
+            return ["kind": "state", "stateKind": state.toFlutterValue()]
+        case .transition(_, let toState):
+            return ["kind": "transition", "stateKind": toState.toFlutterValue()]
+        }
+    }
+}
+
+private extension MapboxMaps.ViewportState {
+    func toFlutterValue() -> String {
+        switch self {
+        case is FollowPuckViewportState:
+            return "followPuck"
+        case is OverviewViewportState:
+            return "overview"
+        case is StyleDefaultViewportState:
+            return "styleDefault"
+        default:
+            return "unknown"
+        }
+    }
+}
+
+private extension ViewportStatusChangeReason {
+    func toFlutterValue() -> String {
+        switch self {
+        case .transitionStarted:
+            return "transitionStarted"
+        case .transitionSucceeded:
+            return "transitionSucceeded"
+        case .transitionFailed:
+            return "transitionFailed"
+        case .userInteraction:
+            return "userInteraction"
+        case .idleRequested:
+            return "idleRequested"
+        default:
+            return "unknown"
         }
     }
 }

@@ -1,7 +1,8 @@
 part of 'package:mapbox_maps_flutter_mobile/mapbox_maps_flutter_mobile.dart';
 
 /// Controller for a single MapboxMap instance running on the host platform.
-class MapboxMap extends ChangeNotifier implements MapboxMapPlatformInterface {
+class MapboxMap extends ChangeNotifier
+    implements MapboxMapPlatformInterface, NativeMapControls {
   MapboxMap._({required this._mapboxMapsPlatform}) {
     annotations = AnnotationManager._(mapboxMapsPlatform: _mapboxMapsPlatform);
   }
@@ -36,7 +37,20 @@ class MapboxMap extends ChangeNotifier implements MapboxMapPlatformInterface {
       binaryMessenger: _mapboxMapsPlatform.binaryMessenger,
       messageChannelSuffix: _mapboxMapsPlatform.channelSuffix.toString(),
     ),
+    _mapboxMapsPlatform,
   );
+
+  @override
+  late final ViewportManager viewport = _NativeViewportManager(
+    _viewportMessenger,
+    _mapboxMapsPlatform,
+  );
+
+  @override
+  Future<OffscreenMapSnapshot> snapshotOffscreenRaw({
+    required int width,
+    required int height,
+  }) => _mapboxMapsPlatform.snapshotOffscreenRaw(width: width, height: height);
 
   late final _CameraManager _cameraManager = _CameraManager(
     binaryMessenger: _mapboxMapsPlatform.binaryMessenger,

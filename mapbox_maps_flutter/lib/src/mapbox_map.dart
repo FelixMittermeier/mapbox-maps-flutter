@@ -32,6 +32,21 @@ base class MapboxMap extends StyleManager implements MapboxMapInterface {
   @internal
   MapboxMap(this._impl) : super(_impl.style);
 
+  NativeMapControls get _nativeControls {
+    final map = _impl;
+    if (map is NativeMapControls) return map as NativeMapControls;
+    throw UnsupportedError('Native map controls require a mobile map.');
+  }
+
+  /// Observes and controls the native viewport, including follow-puck status.
+  ViewportManager get viewport => _nativeControls.viewport;
+
+  /// Renders the live style into a logical-resolution RGBA frame on iOS.
+  Future<OffscreenMapSnapshot> snapshotOffscreenRaw({
+    required int width,
+    required int height,
+  }) => _nativeControls.snapshotOffscreenRaw(width: width, height: height);
+
   // ===== Sub-interfaces =====
 
   /// Provides access to the map's style APIs.

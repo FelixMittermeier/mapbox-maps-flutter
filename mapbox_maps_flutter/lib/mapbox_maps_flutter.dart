@@ -15,6 +15,8 @@ export 'src/location_settings.dart';
 export 'src/logo_settings.dart';
 export 'src/map_widget.dart';
 export 'src/viewport_controller.dart';
+export 'package:mapbox_maps_flutter_platform_interface/mapbox_maps_flutter_platform_interface_internal.dart'
+    show ViewportManager;
 export 'src/scale_bar_settings.dart';
 export 'src/mapbox_maps_options.dart';
 export 'src/mapbox_options.dart';
